@@ -17,6 +17,77 @@ function aiSystemPrompt()
     return trim($prompt);
 }
 
+function aiKnowledgeBasePath()
+{
+    return __DIR__ . DIRECTORY_SEPARATOR . 'KNOWLEDGE.md';
+}
+
+function aiReadKnowledgeBaseFile($path)
+{
+    if (! is_string($path) || $path === '' || ! is_file($path) || ! is_readable($path)) {
+        return [
+            'ok'      => false,
+            'message' => 'Консультант тимчасово недоступний: не вдалося знайти базу знань. Спробуй пізніше.',
+        ];
+    }
+
+    $content = @file_get_contents($path);
+
+    if (! is_string($content) || trim($content) === '') {
+        return [
+            'ok'      => false,
+            'message' => 'Консультант тимчасово недоступний: база знань порожня. Спробуй пізніше.',
+        ];
+    }
+
+    $content = trim($content);
+
+    if (mb_strlen($content, 'UTF-8') > 8000) {
+        return [
+            'ok'      => false,
+            'message' => 'Консультант тимчасово недоступний: база знань перевищує допустимий розмір. Спробуй пізніше.',
+        ];
+    }
+
+    return [
+        'ok'      => true,
+        'content' => $content,
+    ];
+}
+
+function aiLoadKnowledgeBase()
+{
+    return aiReadKnowledgeBaseFile(aiKnowledgeBasePath());
+}
+
+function aiBuildSystemContent($systemPrompt, $knowledgeBase)
+{
+    $systemPrompt = trim((string) $systemPrompt);
+    $knowledgeBase = trim((string) $knowledgeBase);
+
+    if ($systemPrompt === '' || $knowledgeBase === '') {
+        throw new RuntimeException('Не вдалося підготувати системний контекст ШІ');
+    }
+
+    return $systemPrompt
+        . "\n\n---\n\nБаза знань Weekend Club (використовуй лише факти з неї):\n\n"
+        . $knowledgeBase;
+}
+
+function aiBuildMessages($systemPrompt, $knowledgeBase, $question, $weatherContext = null)
+{
+    return [
+        [
+            'role'    => 'system',
+            'content' => aiBuildSystemContent($systemPrompt, $knowledgeBase),
+        ],
+        [
+            'role'    => 'user',
+            'content' => aiBuildUserContent($question, $weatherContext),
+        ],
+    ];
+}
+
 function aiSanitizeWeatherContext($weatherContext)
 {
     if (! is_array($weatherContext)) {
@@ -192,28 +263,32 @@ function askAI($question, $weatherContext = null)
         throw new RuntimeException('Порожнє запитання');
     }
 
+    $systemPrompt  = aiSystemPrompt();
+    $knowledgeBase = aiLoadKnowledgeBase();
+
+    if (empty($knowledgeBase['ok'])) {
+        return (string) ($knowledgeBase['message']
+            ?? 'Консультант тимчасово недоступний. Спробуй пізніше.');
+    }
+
+    $messages = aiBuildMessages(
+        $systemPrompt,
+        $knowledgeBase['content'],
+        $question,
+        $weatherContext
+    );
+
     $provider = strtolower(trim(aiConfigValue('AI_PROVIDER', 'mock')));
 
     if ($provider === '' || $provider === 'mock') {
         return '🧪 Тестова відповідь ШІ (mock): реальний запит не виконувався.';
     }
 
-    $userContent  = aiBuildUserContent($question, $weatherContext);
-    $systemPrompt = aiSystemPrompt();
-    $config       = aiResolveProvider();
+    $config = aiResolveProvider();
 
     $payload = [
         'model' => $config['model'],
-        'messages' => [
-            [
-                'role'    => 'system',
-                'content' => $systemPrompt,
-            ],
-            [
-                'role'    => 'user',
-                'content' => $userContent,
-            ],
-        ],
+        'messages' => $messages,
         'stream'     => false,
         'max_tokens' => 500,
     ];

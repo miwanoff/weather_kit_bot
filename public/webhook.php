@@ -86,7 +86,9 @@ try {
         case 'головне меню':
             sendMessage(
                 $chatId, 
-                "Привіт! Я WeatherBot.\nОбери потрібну дію.", 
+                "Привіт! Я консультант Weekend Club.\n"
+                    . "Обери дію в меню або просто напиши своє запитання "
+                    . "про клуб чи погоду звичайним текстом.", 
                 mainMenu()
             );
             break; 
@@ -135,7 +137,7 @@ try {
         case 'допомога':
             sendMessage(
                 $chatId, 
-                'Напиши запитання або скористайся кнопками меню.', 
+                getBotHelpText(), 
                 mainMenu()
             );
             break;
@@ -143,6 +145,11 @@ try {
         case '✨ запитати ші':
         case 'запитати ші':
             handleAskRequest($chatId, '');
+            break;
+
+        case '💬 консультант клубу':
+        case 'консультант клубу':
+            handleConsultantRequest($chatId);
             break;
 
         case '💡 ші-порада':
@@ -180,7 +187,29 @@ try {
         
         
         default: 
-            sendMessage($chatId, getAnswer($text));
+            $plainText = trim((string) $text);
+
+            if ($plainText === '') {
+                break;
+            }
+
+            if (str_starts_with($plainText, '/')) {
+                sendMessage(
+                    $chatId,
+                    "Невідома команда.\n\n" . getBotHelpText(),
+                    mainMenu()
+                );
+                break;
+            }
+
+            $knownAnswer = getKnownAnswer($text);
+
+            if ($knownAnswer !== null) {
+                sendMessage($chatId, $knownAnswer, mainMenu());
+                break;
+            }
+
+            handleAskRequest($chatId, $plainText);
     }
 
 } catch (Throwable $e) {
